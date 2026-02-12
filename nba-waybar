@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+
+scores='https://site.web.api.espn.com/apis/personalized/v2/scoreboard/header?sport=basketball&league=nba&region=us&lang=en'
+
+cache_dir="${XDG_CACHE_HOME:-$HOME/.cache}/waybar"
+mkdir -p "$cache_dir"
+raw="$cache_dir/nba_raw.json"
+
+# dont hard-fail if ESPN doesnt respond
+json="$(curl -fsSL --max-time 3 "$scores" 2>/dev/null || true)"
+
+# if fetch failed, fall back to cache
+if [[ -n "${json:-}" ]]; then
+  printf '%s' "$json" >"$raw"
+elif [[ -s "$raw" ]]; then
+  json="$(cat "$raw")"
+else
+  jq -cn '{text:"NBA", tooltip:"No data yet", class:"nba"}'
+  exit 0
+fi
+
+count="$(jq -r '[.sports[]?.leagues[]?.events[]?] | length' <<<"$json")"
+
+tooltip="$(jq -r '
+  [.sports[]?.leagues[]?.events[]?
+    | (.competitors[]? | select(.homeAway=="away")) as $a
+    | (.competitors[]? | select(.homeAway=="home")) as $h
+    | ($a.abbreviation // $a.team.abbreviation // $a.shortDisplayName // $a.team.shortDisplayName // "AWAY") as $aabbr
+    | ($h.abbreviation // $h.team.abbreviation // $h.shortDisplayName // $h.team.shortDisplayName // "HOME") as $habbr
+    | "\($aabbr) \($a.score // "-") @ \($habbr) \($h.score // "-")"
+  ] | join("\n")
+' <<<"$json")"
+
+jq -cn --arg text "NBA" --arg tooltip "$tooltip" \
+  '{text:$text, tooltip:$tooltip, class:"nba"}'
