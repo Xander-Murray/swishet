@@ -23,3 +23,4 @@ Make it executable:
 
 ```bash
 chmod +x ~/.config/waybar/bin/nba_waybar.sh
+```
