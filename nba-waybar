@@ -19,17 +19,52 @@ else
   exit 0
 fi
 
-count="$(jq -r '[.sports[]?.leagues[]?.events[]?] | length' <<<"$json")"
+# Count live games for bar indicator
+live_count="$(jq -r '[.sports[]?.leagues[]?.events[]? | select(.status=="in")] | length' <<<"$json")"
 
+# Build rich Pango markup tooltip with team colors and better formatting
 tooltip="$(jq -r '
+  def rpad(n): . + " " * (n - length) | .[0:n];
+  def lpad(n): " " * (n - length) + . | .[(length-n):];
+  def color_span(color; text): "<span foreground=\"#" + color + "\">" + text + "</span>";
+
   [.sports[]?.leagues[]?.events[]?
     | (.competitors[]? | select(.homeAway=="away")) as $a
     | (.competitors[]? | select(.homeAway=="home")) as $h
-    | ($a.abbreviation // $a.team.abbreviation // $a.shortDisplayName // $a.team.shortDisplayName // "AWAY") as $aabbr
-    | ($h.abbreviation // $h.team.abbreviation // $h.shortDisplayName // $h.team.shortDisplayName // "HOME") as $habbr
-    | "\($aabbr) \($a.score // "-") @ \($habbr) \($h.score // "-")"
+    | ($a.abbreviation // $a.team.abbreviation // "AWAY") as $aabbr
+    | ($h.abbreviation // $h.team.abbreviation // "HOME") as $habbr
+    | ($a.color // "888888") as $acolor
+    | ($h.color // "888888") as $hcolor
+    | ($a.score // "") as $ascore
+    | ($h.score // "") as $hscore
+    | ($a.winner // false) as $awon
+    | ($h.winner // false) as $hwon
+    | .summary as $status
+    | .status as $state
+    | (if $awon then "◀" else " " end) as $aleft
+    | (if $hwon then "◀" else " " end) as $hleft
+    | (
+        ($aleft | rpad(1)) + " " +
+        (color_span($acolor; ($aabbr | rpad(5))) + " ") +
+        ("<span size=\"large\"><b>" + ($ascore | rpad(3)) + "</b></span>") +
+        "  " +
+        ("<span foreground=\"#666666\"><i>" + ($status | lpad(12)) + "</i></span>") +
+        "  " +
+        ("<span size=\"large\"><b>" + ($hscore | rpad(3)) + "</b></span>") +
+        " " +
+        (color_span($hcolor; ($habbr | rpad(5))) + " ") +
+        ($hleft | rpad(1))
+      )
   ] | join("\n")
 ' <<<"$json")"
 
-jq -cn --arg text "NBA" --arg tooltip "$tooltip" \
-  '{text:$text, tooltip:$tooltip, class:"nba"}'
+# Bar text: show NBA with live indicator if games are playing
+text="NBA"
+class="nba"
+if [[ "$live_count" -gt 0 ]]; then
+  text="NBA ●"
+  class="nba live"
+fi
+
+jq -cn --arg text "$text" --arg tooltip "$tooltip" --arg class "$class" \
+  '{text:$text, tooltip:$tooltip, class:$class}'
